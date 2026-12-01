@@ -133,6 +133,8 @@ class MainActivity : AppCompatActivity() {
         val etGithubRepo = findViewById<EditText>(R.id.etGithubRepo)
         val switchAutoUpdate = findViewById<Switch>(R.id.switchAutoUpdate)
         val btnCheckUpdate = findViewById<Button>(R.id.btnCheckUpdate)
+        val btnUpdateGuide = findViewById<Button>(R.id.btnUpdateGuide)
+        val btnBatteryUnrestricted = findViewById<Button>(R.id.btnBatteryUnrestricted)
 
         tvVersionBadge.text = "v${BuildConfig.VERSION_NAME} • Glass Blur + Dual Pill"
         tvDevVersion.text = "تطبيق Dynamic Island — الإصدار v${BuildConfig.VERSION_NAME}"
@@ -460,8 +462,38 @@ class MainActivity : AppCompatActivity() {
             IslandConfig.save(this, settings)
         }
 
+        btnBatteryUnrestricted.setOnClickListener {
+            try {
+                val i = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))
+                startActivity(i)
+            } catch (_: Exception) {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            }
+        }
+
+        btnUpdateGuide.setOnClickListener {
+            GitHubUpdater.showUpdateGuideDialog(this) { officialRepo ->
+                etGithubRepo.setText(officialRepo)
+                settings = settings.copy(githubRepo = officialRepo)
+                saveAndNotify()
+                GitHubUpdater.checkForUpdate(this, officialRepo, silentIfUpToDate = false)
+            }
+        }
+
         btnCheckUpdate.setOnClickListener {
-            GitHubUpdater.checkForUpdate(this, settings.githubRepo, silentIfUpToDate = false)
+            val repoNow = etGithubRepo.text.toString().trim()
+            if (repoNow.isBlank() || !repoNow.contains("/")) {
+                GitHubUpdater.showUpdateGuideDialog(this) { officialRepo ->
+                    etGithubRepo.setText(officialRepo)
+                    settings = settings.copy(githubRepo = officialRepo)
+                    saveAndNotify()
+                    GitHubUpdater.checkForUpdate(this, officialRepo, silentIfUpToDate = false)
+                }
+            } else {
+                settings = settings.copy(githubRepo = repoNow)
+                saveAndNotify()
+                GitHubUpdater.checkForUpdate(this, repoNow, silentIfUpToDate = false)
+            }
         }
 
         if (settings.autoCheckUpdate && settings.githubRepo.contains("/")) {

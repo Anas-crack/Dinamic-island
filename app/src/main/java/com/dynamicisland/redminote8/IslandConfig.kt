@@ -24,7 +24,7 @@ data class IslandSettings(
     val avatarUri: String? = null,
     val use24Hour: Boolean = false,
     val showStatusIcons: Boolean = false,
-    val githubRepo: String = "",
+    val githubRepo: String = "Anas-crack/Dinamic-island",
     val autoCheckUpdate: Boolean = true
 )
 
@@ -56,7 +56,7 @@ object IslandConfig {
             avatarUri = p.getString("avatarUri", legacy.getString("avatarUri", null)),
             use24Hour = p.getBoolean("use24Hour", legacy.getBoolean("use24Hour", false)),
             showStatusIcons = p.getBoolean("showStatusIcons", false),
-            githubRepo = p.getString("githubRepo", legacy.getString("githubRepo", "")) ?: "",
+            githubRepo = (p.getString("githubRepo", legacy.getString("githubRepo", "")) ?: "").ifBlank { "Anas-crack/Dinamic-island" },
             autoCheckUpdate = p.getBoolean("autoCheckUpdate", true)
         )
     }

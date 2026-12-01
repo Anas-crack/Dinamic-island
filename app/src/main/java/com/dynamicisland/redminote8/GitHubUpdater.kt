@@ -26,6 +26,24 @@ import java.net.URL
 import kotlin.concurrent.thread
 
 object GitHubUpdater {
+    const val OFFICIAL_REPO = "Anas-crack/Dinamic-island"
+
+    fun showUpdateGuideDialog(activity: Activity, onFillAndCheck: (String) -> Unit) {
+        AlertDialog.Builder(activity)
+            .setTitle("إرشادات التحديث التلقائي")
+            .setMessage(
+                "للحصول على أحدث إصدار من تطبيق Dynamic Island تلقائيًا:\n\n" +
+                    "1. اكتب اسم المستودع الرسمي في خانة التحديث:\n" +
+                    "   $OFFICIAL_REPO\n\n" +
+                    "2. اضغط (التحقق من التحديثات الآن) ليتم تحميل وتثبيت آخر إصدار تلقائيًا.\n\n" +
+                    "اضغط الزر بالأسفل لملء الاسم والبدء بالتحديث فورًا:"
+            )
+            .setPositiveButton("ملء الاسم والتحديث الآن") { _, _ ->
+                onFillAndCheck(OFFICIAL_REPO)
+            }
+            .setNegativeButton("إغلاق", null)
+            .show()
+    }
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -58,37 +76,52 @@ object GitHubUpdater {
                 }
 
                 val code = conn.responseCode
-                if (code != 200) {
-                    mainHandler.post {
-                        if (!silentIfUpToDate) {
-                            val msg = if (code == 404) {
-                                "لا يوجد إصدار (Release) منشور بعد في $repo"
-                            } else {
-                                "تعذر الاتصال بـ GitHub (رمز $code)"
+                var latestTag = ""
+                var releaseNotes = "تحديث جديد متاح لتطبيق Dynamic Island."
+                var apkUrl: String? = null
+                var htmlFallbackUrl = "https://github.com/$repo/releases"
+
+                if (code == 200) {
+                    val bodyText = conn.inputStream.bufferedReader().use { it.readText() }
+                    conn.disconnect()
+                    val json = JSONObject(bodyText)
+                    latestTag = json.optString("tag_name", "").trim()
+                    releaseNotes = json.optString("body", releaseNotes).trim().ifBlank { releaseNotes }
+                    htmlFallbackUrl = json.optString("html_url", htmlFallbackUrl)
+                    val assets = json.optJSONArray("assets")
+                    if (assets != null) {
+                        for (i in 0 until assets.length()) {
+                            val asset = assets.getJSONObject(i)
+                            val name = asset.optString("name", "")
+                            if (name.endsWith(".apk", ignoreCase = true)) {
+                                apkUrl = asset.optString("browser_download_url", "")
+                                break
                             }
-                            Toast.makeText(activity, msg, Toast.LENGTH_LONG).show()
                         }
                     }
-                    return@thread
-                }
-
-                val bodyText = conn.inputStream.bufferedReader().use { it.readText() }
-                conn.disconnect()
-
-                val json = JSONObject(bodyText)
-                val latestTag = json.optString("tag_name", "").trim()
-                val releaseNotes = json.optString("body", "تحديث جديد متاح لتطبيق Dynamic Island.").trim()
-                val assets = json.optJSONArray("assets")
-
-                var apkUrl: String? = null
-                if (assets != null) {
-                    for (i in 0 until assets.length()) {
-                        val asset = assets.getJSONObject(i)
-                        val name = asset.optString("name", "")
-                        if (name.endsWith(".apk", ignoreCase = true)) {
-                            apkUrl = asset.optString("browser_download_url", "")
-                            break
+                } else {
+                    conn.disconnect()
+                    // Zero-rate-limit fallback: resolve https://github.com/<repo>/releases/latest redirect directly!
+                    val redirConn = (URL("https://github.com/$repo/releases/latest").openConnection() as HttpURLConnection).apply {
+                        instanceFollowRedirects = false
+                        connectTimeout = 10000
+                        readTimeout = 10000
+                        setRequestProperty("User-Agent", "DynamicIsland/${BuildConfig.VERSION_NAME}")
+                    }
+                    val rCode = redirConn.responseCode
+                    val loc = redirConn.getHeaderField("Location") ?: ""
+                    redirConn.disconnect()
+                    if (rCode in listOf(301, 302, 303, 307, 308) && loc.contains("/releases/tag/")) {
+                        latestTag = loc.substringAfter("/releases/tag/").substringBefore("?").trim()
+                        apkUrl = "https://github.com/$repo/releases/download/$latestTag/Dynamic-Island.apk"
+                        htmlFallbackUrl = loc
+                    } else {
+                        mainHandler.post {
+                            if (!silentIfUpToDate) {
+                                Toast.makeText(activity, "لا يوجد إصدار منشور في $repo أو تأكد من الإنترنت", Toast.LENGTH_LONG).show()
+                            }
                         }
+                        return@thread
                     }
                 }
 
@@ -103,8 +136,7 @@ object GitHubUpdater {
                                 if (!apkUrl.isNullOrBlank()) {
                                     downloadAndInstallApk(activity, apkUrl, latestTag)
                                 } else {
-                                    val htmlUrl = json.optString("html_url", "https://github.com/$repo/releases")
-                                    activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(htmlUrl)))
+                                    activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(htmlFallbackUrl)))
                                 }
                             }
                             .setNegativeButton("لاحقًا", null)

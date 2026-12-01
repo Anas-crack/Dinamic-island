@@ -252,6 +252,7 @@ class DynamicIslandService : Service() {
                     IslandLiveStore.callContentIntent = null
                     IslandLiveStore.callEndAction = null
             IslandLiveStore.callAnswerAction = null
+            IslandLiveStore.callSpeakerAction = null
             IslandLiveStore.callIsRinging = false
                     hiddenByFullscreen = false
                     wakeUpIsland(forceAnim = true)
@@ -326,6 +327,7 @@ class DynamicIslandService : Service() {
                             IslandLiveStore.callIsRinging = false
                             IslandLiveStore.callNotifKey = ""
                             IslandLiveStore.callAnswerAction = null
+            IslandLiveStore.callSpeakerAction = null
                             IslandLiveStore.callEndAction = null
                             IslandLiveStore.callContentIntent = null
                             setExpanded(false)
@@ -645,6 +647,7 @@ class DynamicIslandService : Service() {
                                     IslandLiveStore.callIsRinging = false
                                     IslandLiveStore.callNotifKey = ""
                                     IslandLiveStore.callAnswerAction = null
+            IslandLiveStore.callSpeakerAction = null
                                     IslandLiveStore.callEndAction = null
                                     IslandLiveStore.callContentIntent = null
                                     setExpanded(false)
@@ -806,9 +809,22 @@ class DynamicIslandService : Service() {
     }
 
     private fun toggleCallSpeaker() {
+        // 1. If the Dialer / WhatsApp notification exposed a native Speaker PendingIntent, trigger it directly!
+        try {
+            IslandLiveStore.callSpeakerAction?.let {
+                it.send()
+                handler.postDelayed({ updateIslandUi() }, 220L)
+                return
+            }
+        } catch (_: Exception) {
+        }
+        // 2. Direct Android AudioManager speaker routing (works on Redmi Note 8 MIUI + Android 8-14!)
         try {
             val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
             val wantOn = !isSpeakerActive()
+            if (am.mode == AudioManager.MODE_NORMAL) {
+                try { am.mode = AudioManager.MODE_IN_COMMUNICATION } catch (_: Exception) {}
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 if (wantOn) {
                     val spk = am.availableCommunicationDevices.firstOrNull {
@@ -821,6 +837,15 @@ class DynamicIslandService : Service() {
             }
             @Suppress("DEPRECATION")
             am.isSpeakerphoneOn = wantOn
+            // Re-apply after 120ms for MIUI Telecom audio hal latency
+            handler.postDelayed({
+                try {
+                    @Suppress("DEPRECATION")
+                    am.isSpeakerphoneOn = wantOn
+                    updateIslandUi()
+                } catch (_: Exception) {
+                }
+            }, 120L)
         } catch (_: Exception) {
         }
     }
@@ -1288,6 +1313,7 @@ class DynamicIslandService : Service() {
                 IslandLiveStore.callContentIntent = null
                 IslandLiveStore.callEndAction = null
             IslandLiveStore.callAnswerAction = null
+            IslandLiveStore.callSpeakerAction = null
             IslandLiveStore.callIsRinging = false
                 setExpanded(false)
                 updateIslandUi()

@@ -52,6 +52,7 @@ object IslandLiveStore {
     @Volatile var callContentIntent: PendingIntent? = null
     @Volatile var callEndAction: PendingIntent? = null
     @Volatile var callAnswerAction: PendingIntent? = null
+    @Volatile var callSpeakerAction: PendingIntent? = null
     @Volatile var callIsRinging: Boolean = false
 }
 
@@ -89,6 +90,27 @@ class IslandNotificationListener : NotificationListenerService() {
     override fun onListenerDisconnected() {
         IslandLiveStore.listenerConnected = false
         super.onListenerDisconnected()
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val cfg = IslandConfig.load(this)
+        if (cfg.enabled) {
+            try {
+                val restartIntent = Intent(this, BootAndRestartReceiver::class.java).apply {
+                    action = "com.dynamicisland.redminote8.ACTION_RESTART_ISLAND"
+                }
+                val pi = PendingIntent.getBroadcast(
+                    this,
+                    8099,
+                    restartIntent,
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                )
+                val am = getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
+                am.set(android.app.AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + 2000L, pi)
+            } catch (_: Exception) {
+            }
+        }
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
@@ -217,9 +239,12 @@ class IslandNotificationListener : NotificationListenerService() {
             val cText = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
             var answerPending: PendingIntent? = null
             var endPending: PendingIntent? = null
+            var speakerPending: PendingIntent? = null
             notif.actions?.forEach { act ->
                 val t = act.title?.toString()?.lowercase().orEmpty()
-                if (t.contains("رد") || t.contains("إجابة") || t.contains("اجابة") ||
+                if (t.contains("سبيكر") || t.contains("مكبر") || t.contains("speaker")) {
+                    speakerPending = act.actionIntent
+                } else if (t.contains("رد") || t.contains("إجابة") || t.contains("اجابة") ||
                     t.contains("قبول") || t.contains("answer") || t.contains("accept")
                 ) {
                     answerPending = act.actionIntent
@@ -255,6 +280,7 @@ class IslandNotificationListener : NotificationListenerService() {
             }
             IslandLiveStore.callContentIntent = notif.contentIntent
             IslandLiveStore.callAnswerAction = answerPending
+            IslandLiveStore.callSpeakerAction = speakerPending
             IslandLiveStore.callEndAction = endPending
             notifyIslandService(
                 if (ringing) DynamicIslandService.ACTION_CALL_RINGING
@@ -360,6 +386,7 @@ class IslandNotificationListener : NotificationListenerService() {
             IslandLiveStore.callContentIntent = null
             IslandLiveStore.callEndAction = null
             IslandLiveStore.callAnswerAction = null
+            IslandLiveStore.callSpeakerAction = null
             IslandLiveStore.callIsRinging = false
             changed = true
         }
@@ -394,7 +421,23 @@ class IslandNotificationListener : NotificationListenerService() {
         }
     }
 
+    private fun ensureIslandAlive() {
+        if (!DynamicIslandService.isRunning) {
+            val cfg = IslandConfig.load(this)
+            if (cfg.enabled && android.provider.Settings.canDrawOverlays(this)) {
+                try {
+                    androidx.core.content.ContextCompat.startForegroundService(
+                        this,
+                        Intent(this, DynamicIslandService::class.java)
+                    )
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
     private fun notifyIslandService(action: String) {
+        ensureIslandAlive()
         if (!DynamicIslandService.isRunning) return
         sendBroadcast(Intent(action).setPackage(packageName))
     }

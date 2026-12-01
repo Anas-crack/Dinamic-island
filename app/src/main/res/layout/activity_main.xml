@@ -15,7 +15,7 @@
             <ImageView android:layout_width="64dp" android:layout_height="64dp" android:contentDescription="@string/app_name" android:scaleType="centerCrop" android:src="@drawable/app_logo" />
             <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="14dp" android:layout_weight="1" android:orientation="vertical">
                 <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Dynamic Island" android:textColor="#FFFFFF" android:textSize="22sp" android:textStyle="bold" />
-                <TextView android:id="@+id/tvVersionBadge" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="v1.1.6 • Glass Blur + Dual Pill" android:textColor="#38BDF8" android:textSize="12sp" android:textStyle="bold" />
+                <TextView android:id="@+id/tvVersionBadge" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="v1.1.7 • Glass Blur + Dual Pill" android:textColor="#38BDF8" android:textSize="12sp" android:textStyle="bold" />
                 <TextView android:id="@+id/tvServiceState" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="● متوقفة حاليًا" android:textColor="#94A3B8" android:textSize="12sp" android:textStyle="bold" />
             </LinearLayout>
         </LinearLayout>
@@ -55,6 +55,7 @@
             </LinearLayout>
             <Button android:id="@+id/btnPhonePermission" android:layout_width="match_parent" android:layout_height="42dp" android:layout_marginTop="6dp" android:background="@drawable/bg_btn_secondary" android:text="تفعيل صلاحية المكالمات والرد السريع 📞" android:textAllCaps="false" android:textColor="#34D399" android:textSize="12sp" android:textStyle="bold" />
             <Button android:id="@+id/btnUsagePermission" android:layout_width="match_parent" android:layout_height="42dp" android:layout_marginTop="8dp" android:background="@drawable/bg_btn_secondary" android:text="3. إذن معرفة التطبيق (لشعار فيسبوك ويوتيوب)" android:textAllCaps="false" android:textColor="#38BDF8" android:textSize="12sp" android:textStyle="bold" />
+            <Button android:id="@+id/btnBatteryUnrestricted" android:layout_width="match_parent" android:layout_height="42dp" android:layout_marginTop="8dp" android:background="@drawable/bg_btn_secondary" android:text="4. منع إغلاق التطبيق بعد ساعات (بطارية بدون قيود 🔋)" android:textAllCaps="false" android:textColor="#34D399" android:textSize="12sp" android:textStyle="bold" />
             <Button android:id="@+id/btnAppInfoRestricted" android:layout_width="match_parent" android:layout_height="42dp" android:layout_marginTop="10dp" android:background="@drawable/bg_btn_amber" android:text="فك الإعدادات المقيدة (ريدمي نوت 8 2021)" android:textAllCaps="false" android:textColor="#FDE68A" android:textSize="12sp" android:textStyle="bold" />
         </LinearLayout>
 
@@ -153,7 +154,10 @@
             <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="10dp" android:text="اكتب اسم مستودعك (مثال: username/Dinamic-island) ليتم فحص وتثبيت الإصدارات الجديدة تلقائيًا." android:textColor="#94A3B8" android:textSize="12sp" />
             <EditText android:id="@+id/etGithubRepo" android:layout_width="match_parent" android:layout_height="46dp" android:background="@drawable/bg_input_glass" android:hint="username/repo-name" android:inputType="textUri" android:paddingStart="14dp" android:paddingEnd="14dp" android:textColor="#FFFFFF" android:textColorHint="#64748B" android:textSize="14sp" />
             <Switch android:id="@+id/switchAutoUpdate" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:text="التحقق التلقائي عند فتح التطبيق" android:textColor="#E2E8F0" />
-            <Button android:id="@+id/btnCheckUpdate" android:layout_width="match_parent" android:layout_height="44dp" android:layout_marginTop="10dp" android:background="@drawable/bg_btn_primary" android:text="التحقق من التحديثات الآن" android:textAllCaps="false" android:textColor="#FFFFFF" android:textStyle="bold" />
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:orientation="horizontal">
+                <Button android:id="@+id/btnCheckUpdate" android:layout_width="0dp" android:layout_height="44dp" android:layout_marginEnd="6dp" android:layout_weight="1.3" android:background="@drawable/bg_btn_primary" android:text="التحقق من التحديثات الآن" android:textAllCaps="false" android:textColor="#FFFFFF" android:textSize="12sp" android:textStyle="bold" />
+                <Button android:id="@+id/btnUpdateGuide" android:layout_width="0dp" android:layout_height="44dp" android:layout_weight="0.9" android:background="@drawable/bg_btn_secondary" android:text="إرشادات التحديث ❓" android:textAllCaps="false" android:textColor="#38BDF8" android:textSize="12sp" android:textStyle="bold" />
+            </LinearLayout>
         </LinearLayout>
 
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="20dp" android:background="@drawable/bg_hero_card" android:gravity="center_vertical" android:orientation="horizontal" android:padding="16dp">
@@ -161,7 +165,7 @@
             <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:layout_weight="1" android:orientation="vertical">
                 <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="عن المطور" android:textColor="#38BDF8" android:textSize="12sp" android:textStyle="bold" />
                 <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="أنس محمد (Anas Mohamed)" android:textColor="#FFFFFF" android:textSize="16sp" android:textStyle="bold" />
-                <TextView android:id="@+id/tvDevVersion" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="تطبيق Dynamic Island — الإصدار v1.1.6" android:textColor="#CBD5E1" android:textSize="12sp" />
+                <TextView android:id="@+id/tvDevVersion" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="تطبيق Dynamic Island — الإصدار v1.1.7" android:textColor="#CBD5E1" android:textSize="12sp" />
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>
