@@ -442,6 +442,27 @@ class DynamicIslandService : Service() {
         return START_STICKY
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val cfg = IslandConfig.load(this)
+        if (cfg.enabled) {
+            try {
+                val restartIntent = Intent(this, BootAndRestartReceiver::class.java).apply {
+                    action = "com.dynamicisland.redminote8.ACTION_RESTART_ISLAND"
+                }
+                val pi = PendingIntent.getBroadcast(
+                    this,
+                    8099,
+                    restartIntent,
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                )
+                val am = getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
+                am.set(android.app.AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + 2000L, pi)
+            } catch (_: Exception) {
+            }
+        }
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
         isRunning = false
         handler.removeCallbacks(clockTicker)
