@@ -68,6 +68,9 @@ import androidx.core.app.ServiceCompat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
 data class BatteryDetails(
@@ -109,6 +112,14 @@ class DynamicIslandService : Service() {
     private var mediaPausedSince: Long = 0L
     private var lastSeenNotifVersion: Long = 0L
     private var lastStyleKey: String = ""
+    private var lastLpWidth: Int = -1
+    private var lastLpX: Int = Int.MIN_VALUE
+    private var lastLpY: Int = Int.MIN_VALUE
+    private var currentTargetWindowWidth: Int = 0
+    private val bgExecutor = Executors.newSingleThreadExecutor()
+    private val mediaPollRunning = AtomicBoolean(false)
+    private val friendlyAppNameCache = ConcurrentHashMap<String, String>()
+    private var lastMediaArtKey: String = ""
     private var cachedFgPkg: String = ""
     private var lastFgQueryAt: Long = 0L
     private var telephonyManager: TelephonyManager? = null
@@ -174,17 +185,20 @@ class DynamicIslandService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private val clockTicker = object : Runnable {
         override fun run() {
-            if (IslandLiveStore.notifVersion != lastSeenNotifVersion && IslandLiveStore.notifActive) {
-                lastSeenNotifVersion = IslandLiveStore.notifVersion
-                hiddenByFullscreen = false
-                wakeUpIsland(forceAnim = true)
-                setExpanded(true)
+            try {
+                if (IslandLiveStore.notifVersion != lastSeenNotifVersion && IslandLiveStore.notifActive) {
+                    lastSeenNotifVersion = IslandLiveStore.notifVersion
+                    hiddenByFullscreen = false
+                    wakeUpIsland(forceAnim = true)
+                    setExpanded(true)
+                }
+                pollActiveMediaSessions()
+                checkSystemCallState()
+                checkChargingTransition()
+                evaluateFullscreenAndAutoHide()
+                updateIslandUi()
+            } catch (_: Exception) {
             }
-            pollActiveMediaSessions()
-            checkSystemCallState()
-            checkChargingTransition()
-            evaluateFullscreenAndAutoHide()
-            updateIslandUi()
             handler.postDelayed(this, 1000L)
         }
     }
@@ -349,7 +363,13 @@ class DynamicIslandService : Service() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        lastLpWidth = -1
+        lastLpX = Int.MIN_VALUE
+        lastLpY = Int.MIN_VALUE
+        lastStyleKey = ""
         evaluateFullscreenAndAutoHide()
+        applyWindowPosition(force = true)
+        updateIslandUi()
     }
 
     override fun onCreate() {
@@ -466,6 +486,7 @@ class DynamicIslandService : Service() {
     override fun onDestroy() {
         isRunning = false
         handler.removeCallbacks(clockTicker)
+        try { bgExecutor.shutdownNow() } catch (_: Exception) {}
         unregisterPrivacySensors()
         try { unregisterReceiver(appReceiver) } catch (_: Exception) {}
         try { unregisterReceiver(systemReceiver) } catch (_: Exception) {}
@@ -521,47 +542,70 @@ class DynamicIslandService : Service() {
         val screenH = resources.displayMetrics.heightPixels
         val rawFull = (loc[1] == 0 && probe.height >= screenH - dpToPx(24))
         if (rawFull) fullscreenStreak++ else fullscreenStreak = 0
-        return fullscreenStreak >= 2
+        return fullscreenStreak >= 3
     }
 
-    // Juicy iPhone-style Elastic Pop-In Animation
+    // Juicy iPhone-style Elastic Pop-In Animation (Center-Locked Pivot)
     private fun wakeUpIsland(forceAnim: Boolean) {
         if (hiddenByFullscreen && !forceAnim) return
         lastActivityTime = System.currentTimeMillis()
         val container = rootView?.findViewById<View>(R.id.islandContainer) ?: return
+        if (!isIslandHidden && !forceAnim && container.visibility == View.VISIBLE && container.alpha >= 0.99f) {
+            container.translationX = 0f
+            return
+        }
         if (isIslandHidden || forceAnim) {
             isIslandHidden = false
             container.animate().cancel()
             container.visibility = View.VISIBLE
+            if (container.width > 0) {
+                container.pivotX = container.width / 2f
+                container.pivotY = 0f
+            }
+            container.translationX = 0f
             container.alpha = 0f
             container.translationY = -dpToPx(38).toFloat()
             container.scaleX = 0.34f
             container.scaleY = 0.45f
             container.animate()
                 .alpha(1f)
+                .translationX(0f)
                 .translationY(0f)
                 .scaleX(1f)
                 .scaleY(1f)
-                .setDuration(460L)
-                .setInterpolator(OvershootInterpolator(1.35f))
+                .setDuration(440L)
+                .setInterpolator(OvershootInterpolator(1.30f))
+                .withEndAction {
+                    container.translationX = 0f
+                    container.translationY = 0f
+                    container.scaleX = 1f
+                    container.scaleY = 1f
+                    container.alpha = 1f
+                }
                 .start()
         }
     }
 
-    // Juicy iPhone-style Elastic Pop-Out Animation
+    // Juicy iPhone-style Elastic Pop-Out Animation (Center-Locked Pivot)
     private fun hideIslandAnimated() {
         val container = rootView?.findViewById<View>(R.id.islandContainer) ?: return
         if (isIslandHidden) return
         isIslandHidden = true
         isExpanded = false
         container.animate().cancel()
+        if (container.width > 0) {
+            container.pivotX = container.width / 2f
+            container.pivotY = 0f
+        }
+        container.translationX = 0f
         container.animate()
             .alpha(0f)
+            .translationX(0f)
             .translationY(-dpToPx(40).toFloat())
             .scaleX(0.30f)
             .scaleY(0.42f)
-            .setDuration(340L)
-            .setInterpolator(AnticipateInterpolator(1.2f))
+            .setDuration(320L)
+            .setInterpolator(AnticipateInterpolator(1.15f))
             .withEndAction {
                 if (isIslandHidden) container.visibility = View.GONE
             }
@@ -933,9 +977,27 @@ class DynamicIslandService : Service() {
         IslandLiveStore.secondaryMediaPackage = ""
         IslandLiveStore.secondaryMediaTitle = ""
         mediaPausedSince = 0L
+        lastMediaArtKey = ""
     }
 
+    // Runs heavy Binder IPCs (MediaSession, UsageStats, PackageManager, Bitmap decode) off the UI thread so the island NEVER freezes!
     private fun pollActiveMediaSessions() {
+        if (!mediaPollRunning.compareAndSet(false, true)) return
+        try {
+            bgExecutor.execute {
+                try {
+                    pollActiveMediaSessionsWorker()
+                } catch (_: Exception) {
+                } finally {
+                    mediaPollRunning.set(false)
+                }
+            }
+        } catch (_: Exception) {
+            mediaPollRunning.set(false)
+        }
+    }
+
+    private fun pollActiveMediaSessionsWorker() {
         val now = System.currentTimeMillis()
         val hasNotifPerm = NotificationManagerCompat.getEnabledListenerPackages(this).contains(packageName)
         if (hasNotifPerm) {
@@ -959,7 +1021,6 @@ class DynamicIslandService : Service() {
                         val st = best.playbackState?.state ?: PlaybackState.STATE_NONE
                         val isNowPlaying = (st == PlaybackState.STATE_PLAYING || st == PlaybackState.STATE_BUFFERING)
 
-                        // Auto-clear stale PAUSED music sessions after 12 seconds so closed music apps NEVER stay stuck!
                         if (!isNowPlaying) {
                             if (mediaPausedSince == 0L) mediaPausedSince = now
                             if (now - mediaPausedSince >= 12_000L) {
@@ -974,6 +1035,19 @@ class DynamicIslandService : Service() {
                         val pkg = best.packageName ?: ""
                         val appLabel = getFriendlyAppName(pkg)
                         val wasPlaying = IslandLiveStore.mediaPlaying
+                        val title = meta?.getString(MediaMetadata.METADATA_KEY_TITLE)
+                            ?.takeIf { it.isNotBlank() } ?: appLabel
+                        val artist = meta?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+                            ?.takeIf { it.isNotBlank() }
+                            ?: meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)?.takeIf { it.isNotBlank() }
+                            ?: appLabel
+                        val artKey = "$pkg|$title"
+                        if (artKey != lastMediaArtKey) {
+                            lastMediaArtKey = artKey
+                            IslandLiveStore.mediaArt = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+                                ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+                        }
+
                         wasFallbackAudioPlaying = false
                         IslandLiveStore.activeController = best
                         IslandLiveStore.mediaActive = true
@@ -982,14 +1056,8 @@ class DynamicIslandService : Service() {
                             IslandLiveStore.mediaPackage = pkg
                             IslandLiveStore.lastNotifMediaPackage = pkg
                         }
-                        IslandLiveStore.mediaTitle = meta?.getString(MediaMetadata.METADATA_KEY_TITLE)
-                            ?.takeIf { it.isNotBlank() } ?: appLabel
-                        IslandLiveStore.mediaArtist = meta?.getString(MediaMetadata.METADATA_KEY_ARTIST)
-                            ?.takeIf { it.isNotBlank() }
-                            ?: meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)?.takeIf { it.isNotBlank() }
-                            ?: appLabel
-                        IslandLiveStore.mediaArt = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-                            ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+                        IslandLiveStore.mediaTitle = title
+                        IslandLiveStore.mediaArtist = artist
 
                         val second = sessions.firstOrNull {
                             val sst = it.playbackState?.state
@@ -1007,8 +1075,10 @@ class DynamicIslandService : Service() {
                             IslandLiveStore.secondaryMediaTitle = ""
                         }
 
-                        if (!wasPlaying && isNowPlaying && !hiddenByFullscreen && isIslandHidden) {
-                            wakeUpIsland(forceAnim = true)
+                        if (!wasPlaying && isNowPlaying) {
+                            handler.post {
+                                if (!hiddenByFullscreen && isIslandHidden) wakeUpIsland(forceAnim = true)
+                            }
                         }
                         return
                     }
@@ -1017,7 +1087,6 @@ class DynamicIslandService : Service() {
             }
         }
 
-        // No active/valid MediaSession found -> check AudioManager, else CLEAR completely so nothing stays stuck!
         IslandLiveStore.secondaryMediaActive = false
         try {
             val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -1041,7 +1110,9 @@ class DynamicIslandService : Service() {
                 IslandLiveStore.mediaArtist = "اضغط للتحكم بالتشغيل"
                 if (!wasFallbackAudioPlaying) {
                     wasFallbackAudioPlaying = true
-                    if (!hiddenByFullscreen && isIslandHidden) wakeUpIsland(forceAnim = true)
+                    handler.post {
+                        if (!hiddenByFullscreen && isIslandHidden) wakeUpIsland(forceAnim = true)
+                    }
                 }
             } else {
                 wasFallbackAudioPlaying = false
@@ -1054,12 +1125,15 @@ class DynamicIslandService : Service() {
 
     private fun getFriendlyAppName(pkg: String?): String {
         if (pkg.isNullOrBlank()) return "وسائط"
-        return try {
+        friendlyAppNameCache[pkg]?.let { return it }
+        val resolved = try {
             val ai = packageManager.getApplicationInfo(pkg, 0)
             packageManager.getApplicationLabel(ai).toString()
         } catch (_: Exception) {
             pkg.substringAfterLast('.')
         }
+        friendlyAppNameCache[pkg] = resolved
+        return resolved
     }
 
     private fun buildForegroundNotification(): Notification {
@@ -1103,6 +1177,7 @@ class DynamicIslandService : Service() {
         return try {
             val themedCtx = ContextThemeWrapper(this, R.style.Theme_DynamicIsland)
             val view = LayoutInflater.from(themedCtx).inflate(R.layout.layout_dynamic_island, null)
+            view.layoutDirection = View.LAYOUT_DIRECTION_LTR
             rootView = view
 
             val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -1120,22 +1195,32 @@ class DynamicIslandService : Service() {
 
 
 
+            val initPillW = dpToPx(settings.compactWidthDp.coerceIn(150, 380))
+            val initWinW = computeOverlayWindowWidth(initPillW, withSatellite = false, isCoverBar = settings.coverStatusBar)
+            val screenW = resources.displayMetrics.widthPixels
+            val initX = ((screenW - initWinW) / 2).coerceAtLeast(0)
+            val initY = if (settings.coverStatusBar) 0 else dpToPx(settings.topOffsetDp)
+
             val lp = WindowManager.LayoutParams(
-                WindowManager.LayoutParams.WRAP_CONTENT,
+                initWinW,
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 type,
                 flags,
                 PixelFormat.TRANSLUCENT
             ).apply {
-                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-                y = if (settings.coverStatusBar) 0 else dpToPx(settings.topOffsetDp)
+                gravity = Gravity.TOP or Gravity.LEFT
+                x = initX
+                y = initY
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     layoutInDisplayCutoutMode =
                         WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
                 }
-
             }
 
+            lastLpWidth = initWinW
+            lastLpX = initX
+            lastLpY = initY
+            currentTargetWindowWidth = initWinW
             layoutParams = lp
             windowManager.addView(view, lp)
 
@@ -1368,11 +1453,36 @@ class DynamicIslandService : Service() {
         v.clipToOutline = true
     }
 
-    private fun applyWindowPosition() {
+    private fun computeOverlayWindowWidth(pillWidthPx: Int, withSatellite: Boolean, isCoverBar: Boolean): Int {
+        val satExtra = if (withSatellite) dpToPx(46) else 0
+        val padExtra = if (isCoverBar) 0 else dpToPx(12)
+        val screenW = resources.displayMetrics.widthPixels.coerceAtLeast(dpToPx(320))
+        return (pillWidthPx + satExtra + padExtra).coerceAtMost(screenW)
+    }
+
+    private fun applyWindowPosition(force: Boolean = false) {
         val v = rootView ?: return
         val lp = layoutParams ?: return
-        lp.width = WindowManager.LayoutParams.WRAP_CONTENT
-        lp.y = if (settings.coverStatusBar && !isExpanded) 0 else dpToPx(settings.topOffsetDp)
+        val screenW = resources.displayMetrics.widthPixels.coerceAtLeast(dpToPx(320))
+        val desiredW = if (currentTargetWindowWidth > 0) {
+            currentTargetWindowWidth.coerceAtMost(screenW)
+        } else {
+            val fallbackPillW = if (isExpanded) dpToPx(340) else dpToPx(settings.compactWidthDp.coerceIn(150, 380))
+            computeOverlayWindowWidth(fallbackPillW, satelliteVisible, settings.coverStatusBar && !isExpanded)
+        }
+        val desiredX = ((screenW - desiredW) / 2).coerceAtLeast(0)
+        val desiredY = if (settings.coverStatusBar && !isExpanded) 0 else dpToPx(settings.topOffsetDp)
+
+        if (!force && desiredW == lastLpWidth && desiredX == lastLpX && desiredY == lastLpY) {
+            return
+        }
+        lp.gravity = Gravity.TOP or Gravity.LEFT
+        lp.width = desiredW
+        lp.x = desiredX
+        lp.y = desiredY
+        lastLpWidth = desiredW
+        lastLpX = desiredX
+        lastLpY = desiredY
 
         try {
             windowManager.updateViewLayout(v, lp)
@@ -1632,7 +1742,7 @@ class DynamicIslandService : Service() {
         }
         val gapDp = settings.notchGapDp.coerceIn(22, 90)
         val gapPx = dpToPx(gapDp)
-        val styleKey = "$isExpanded|$isCoverBar|$targetWidth|$targetMinHeight|$gapPx|${settings.themeId}|${settings.glassEffectEnabled}|${settings.glassOpacityPercent}|$strokeColor"
+        val styleKey = "$isExpanded|$isCoverBar|$wantSat|$targetWidth|$targetMinHeight|$gapPx|${settings.themeId}|${settings.glassEffectEnabled}|${settings.glassOpacityPercent}|$strokeColor"
         if (styleKey != lastStyleKey) {
             lastStyleKey = styleKey
             pill.background = buildSurfaceDrawable(isCircle = false, strokeColor = strokeColor, isCoverBar = isCoverBar)
@@ -1653,6 +1763,8 @@ class DynamicIslandService : Service() {
                 val availSidePx = ((targetWidth - gapPx) / 2 - dpToPx(40)).coerceAtLeast(dpToPx(20))
                 tvCompactRightName.maxWidth = availSidePx
             }
+            currentTargetWindowWidth = computeOverlayWindowWidth(targetWidth, wantSat, isCoverBar)
+            applyWindowPosition()
         }
 
         tvCompactLeftStatus.setTextColor(primaryText)

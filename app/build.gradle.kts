@@ -11,8 +11,8 @@ android {
         applicationId = "com.dynamicisland.redminote8"
         minSdk = 26
         targetSdk = 34
-        versionCode = 18
-        versionName = "1.1.7"
+        versionCode = 19
+        versionName = "1.1.8"
         setProperty("archivesBaseName", "Dynamic Island")
     }
 
